@@ -8,6 +8,7 @@ import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /** FE 소유 schemaVersion 1의 최소 표 구조와 저장할 JSON의 실제 크기를 검증한다. */
@@ -19,7 +20,13 @@ public class DatasetCommandValidator {
     private static final int MAX_JSON_DEPTH = 32;
     private static final int MAX_JSON_NODES = 1_000_000;
     private static final long MAX_FIGURE_BYTES = 1_048_576L;
-    private final JsonMapper json = JsonMapper.builder().build();
+    private final JsonMapper json = JsonMapper.builder()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
+
+    /** MySQL JSON의 키 정렬과 공백 정규화를 고려해 최초 명령의 실제 값을 비교한다. */
+    boolean sameStoredJson(String stored, String incoming) {
+        return stored.equals(incoming) || json.readTree(stored).equals(json.readTree(incoming));
+    }
 
     public PreparedDatasetCreate validate(DatasetCreateCommand command, long maxDatasetBytes) {
         if (!command.name().equals(command.name().strip())) {

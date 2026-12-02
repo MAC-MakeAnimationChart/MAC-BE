@@ -19,6 +19,8 @@ import org.springframework.test.context.DynamicPropertySource;
         "spring.jpa.properties.hibernate.jdbc.time_zone=UTC",
         "spring.datasource.hikari.connection-init-sql=SET time_zone = '+00:00'",
         "app.storage.enabled=false",
+        "app.dataset-retention.enabled=false",
+        "app.member-purge.enabled=false",
         "logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper=OFF",
         // 공개 테스트 fixture이며 운영용 키가 아니다.
         "app.jwt.secret-base64=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="

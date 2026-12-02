@@ -79,21 +79,29 @@ public class DatasetCreationService {
     }
 
     private DatasetCreateResponse replay(Dataset dataset, PreparedDatasetCreate prepared) {
+        // 별도 생성 이력 없이 현재 첫 차트가 최초 생성 결과임을 보장할 수 있는 범위다.
+        if (dataset.getRevision() != 1L || !dataset.getCreatedAt().equals(dataset.getUpdatedAt())) {
+            throw replayUnavailable();
+        }
         Chart chart = charts.findFirstByDataset_IdOrderByIdAsc(dataset.getId())
-                .orElseThrow(() -> new ApiException(HttpStatus.INTERNAL_SERVER_ERROR,
-                        "DATASET_STATE_INVALID", "저장된 데이터셋 상태를 확인할 수 없습니다."));
+                .orElseThrow(this::replayUnavailable);
         boolean same = dataset.getName().equals(prepared.name())
                 && dataset.getDataSchemaVersion() == prepared.dataSchemaVersion()
-                && dataset.getDataJson().equals(prepared.dataJson())
+                && validator.sameStoredJson(dataset.getDataJson(), prepared.dataJson())
                 && chart.getTitle().equals(prepared.chartTitle())
                 && chart.getChartType().equals(prepared.chartType())
                 && chart.getFigureSchemaVersion() == prepared.figureSchemaVersion()
-                && chart.getFigureJson().equals(prepared.figureJson());
+                && validator.sameStoredJson(chart.getFigureJson(), prepared.figureJson());
         if (!same) {
             throw new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
                     "같은 Idempotency-Key가 다른 생성 요청에 사용되었습니다.");
         }
         return response(dataset, chart);
+    }
+
+    private ApiException replayUnavailable() {
+        return new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_REPLAY_UNAVAILABLE",
+                "최초 저장 이후 데이터가 변경되었습니다. 현재 데이터셋을 다시 조회해 주세요.");
     }
 
     private DatasetCreateResponse response(Dataset dataset, Chart chart) {

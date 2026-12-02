@@ -46,6 +46,12 @@ class BackendSmokeTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.macstudio.backend.dataset.service.DatasetUpdateService datasetUpdateService;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.macstudio.backend.dataset.service.EditorDetailQueryService editorDetails;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.macstudio.backend.dataset.service.DatasetDeletionService deletion;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.macstudio.backend.dataset.service.DatasetRetentionService retention;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.macstudio.backend.dataset.service.DatasetChartQueryService datasetChartQueryService;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.macstudio.backend.chart.service.ChartUpdateService chartUpdateService;
@@ -86,6 +92,18 @@ class BackendSmokeTests {
         assertThat(get("/api/v1/me", null).statusCode()).isEqualTo(401);
         assertThat(get("/api/v1/me", "invalid").statusCode()).isEqualTo(401);
         assertThat(withdraw(null, true).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void editorResourcesRequireBearerForReadsAndDeletes() throws Exception {
+        for (String path : java.util.List.of("/api/v1/charts/1", "/api/v1/datasets/1")) {
+            assertThat(get(path, null).statusCode()).isEqualTo(401);
+            var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                    .header("Origin", "http://localhost:3000")
+                    .header("Cookie", "mac_refresh=unused").DELETE().build();
+            assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
+        }
+        Mockito.verifyNoInteractions(editorDetails, deletion);
     }
 
     @Test

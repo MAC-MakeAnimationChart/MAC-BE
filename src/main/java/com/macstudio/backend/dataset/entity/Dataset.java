@@ -104,7 +104,10 @@ public class Dataset {
 
     /** 하위 차트 저장도 데이터셋의 마지막 사용 시각에 반영한다. */
     public void touch() {
-        updatedAt = utcNow();
+        LocalDateTime now = utcNow();
+        // DATETIME(3) 정밀도 안에서 이어진 첫 쓰기도 최초 생성 상태와 구분한다.
+        updatedAt = createdAt != null && !now.isAfter(createdAt)
+                ? createdAt.plus(1, ChronoUnit.MILLIS) : now;
     }
 
     /** 실제 이름 또는 표 데이터가 바뀐 한 번의 저장에서 revision을 한 번만 증가시킨다. */
@@ -120,7 +123,7 @@ public class Dataset {
         this.rowCount = rowCount;
         this.columnCount = columnCount;
         this.revision = Math.addExact(this.revision, 1L);
-        this.updatedAt = utcNow();
+        touch();
     }
 
     @PrePersist

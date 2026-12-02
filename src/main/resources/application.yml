@@ -60,6 +60,10 @@ app:
       grace-hours: ${S3_ORPHAN_CLEANUP_GRACE_HOURS:24}
       scan-limit: ${S3_ORPHAN_CLEANUP_SCAN_LIMIT:5000}
       delete-limit: ${S3_ORPHAN_CLEANUP_DELETE_LIMIT:100}
+  dataset-retention:
+    enabled: ${DATASET_RETENTION_ENABLED:false}
+    cron: ${DATASET_RETENTION_CRON:0 0 4 * * *}
+    batch-size: ${DATASET_RETENTION_BATCH_SIZE:100}
   member-purge:
     # S3 삭제 작업이 아직 없으므로 안전하게 기본 비활성화한다.
     enabled: ${MEMBER_PURGE_ENABLED:false}

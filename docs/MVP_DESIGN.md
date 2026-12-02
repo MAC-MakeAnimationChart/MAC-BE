@@ -21,13 +21,13 @@
 
 | 영역 | 상태 |
 |---|---|
-| Spring Boot 프로젝트, 도메인별 패키지 | 준비 완료. health와 auth/member는 구현, dataset/chart/storage는 패키지 뼈대만 존재 |
+| Spring Boot 프로젝트, 도메인별 패키지 | 준비 완료. health·auth/member·dataset/chart/storage 업무 코드 구현 (2026-12-02 기준, [구현 상태](IMPLEMENTATION_STATUS.md) 우선) |
 | JWT 검증 기반 | HS256, issuer, audience, exp, sub 검증 및 BCrypt 구성 완료 |
 | 로컬 MySQL | root로 접속하는 mac에 8테이블 존재. Member/MemberConsent/MemberIdentity/AuthChallenge/RefreshToken/OAuthTransaction 매핑 validate와 이메일 흐름 통합 검증 완료, 정식 migration 미구현 |
 | 운영 DB | AWS RDS for MySQL 사용 예정. 아직 구축·연결하지 않음. [DB 환경 기준](DATABASE.md) 참고 |
 | 회원가입·이메일/소셜 인증·로그인·비밀번호 재설정·재발급·로그아웃 | EMAIL 흐름·비밀번호 재설정·이메일 탈퇴는 로컬 mac 통합 검증 완료. SOCIAL code 교환/가입/재인증은 코드·단위 테스트 완료, 실제 제공사·소셜 DB 업무 흐름 검증 대기 |
-| 데이터셋·차트 CRUD, revision 충돌 처리 | 미구현 |
-| S3 데이터·썸네일 저장 및 삭제 재시도 | 설계 단계. 실제 AWS 연결 미검증 |
+| 데이터셋·차트 CRUD, revision 충돌 처리 | 생성·조회·수정·삭제와 revision 409 구현, 기본 테스트와 로컬 mac MySQL 통합 테스트 통과 |
+| S3 썸네일 저장·삭제·미참조/90일 정리 | 구현(정리 스케줄러는 기본 비활성). local 업로드 연결만 실검증, 교체·삭제·정리는 실버킷 미검증 |
 | Swagger / 기본 HTTP·Security 테스트 | 제공 중. 업무 API 연동 완료를 의미하지 않음 |
 
 2026-10-26 기준 기본 테스트 4개와 MySQL 연결 테스트 1개 통과 기록이 있다. MySQL 업무 스키마·동시성·S3 정합성 검증은 이후 구현 시 수행한다.

@@ -58,15 +58,25 @@ public class ChartThumbnailStorage {
     /** 삭제 실패는 저장 성공을 되돌리지 않고 정리 스케줄러에 맡긴다. */
     public boolean deleteBestEffort(String key) {
         if (key == null || key.isBlank()) return true;
-        S3Client client = clients.getIfAvailable();
-        if (client == null || bucket.isBlank() || !key.startsWith(prefix)) return false;
+        if (bucket.isBlank() || !key.startsWith(prefix)) return false;
         try {
+            S3Client client = clients.getIfAvailable();
+            if (client == null) return false;
             client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
             return true;
-        } catch (SdkException exception) {
+        } catch (RuntimeException exception) {
             log.warn("Chart thumbnail cleanup deferred after S3 delete failure");
             return false;
         }
+    }
+
+    /** 소유권이 확인된 차트의 디렉터리 내부 객체 하나만 삭제한다. */
+    public boolean deleteForChart(long chartId, String key) {
+        String directory = prefix + chartId + "/";
+        if (chartId <= 0 || key == null || !key.startsWith(directory)) return false;
+        String file = key.substring(directory.length());
+        return !file.isBlank() && !file.contains("/") && !file.contains("\\")
+                && !file.equals(".") && !file.equals("..") && deleteBestEffort(key);
     }
 
     /** 소유권 검사가 끝난 현재 썸네일 키의 private S3 객체를 바이트로 읽는다. */

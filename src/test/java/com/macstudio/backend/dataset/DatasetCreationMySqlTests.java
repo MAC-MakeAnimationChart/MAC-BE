@@ -24,6 +24,7 @@ class DatasetCreationMySqlTests extends LocalMySqlTestSupport {
     @Autowired DatasetRepository datasets;
     @Autowired ChartRepository charts;
     @Autowired DatasetCreationService service;
+    @Autowired jakarta.persistence.EntityManager entityManager;
     private final JsonMapper json = JsonMapper.builder().build();
 
     @Test
@@ -34,6 +35,8 @@ class DatasetCreationMySqlTests extends LocalMySqlTestSupport {
         DatasetCreateCommand command = command("sales-" + UUID.randomUUID());
 
         var created = service.create(member.getId().toString(), key, command);
+        entityManager.flush();
+        entityManager.clear();
         var replayed = service.create(member.getId().toString(), key, command);
 
         assertThat(replayed).isEqualTo(created);

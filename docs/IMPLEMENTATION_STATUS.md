@@ -1,4 +1,11 @@
-# 구현 상태 — 2026-11-26
+# 구현 상태 — 2026-12-02
+
+## 편집기 상세 조회·사용자 삭제·90일 보관 정리 (미커밋)
+
+- `GET /api/v1/datasets/{datasetId}`는 편집기용 표 데이터와 revision을, `GET /api/v1/charts/{chartId}`는 차트 설정과 datasetId를 반환한다. 조회는 보관 기한을 연장하지 않는다.
+- `DELETE /api/v1/charts/{chartId}`는 차트 하나를 삭제하고 폴더를 유지한다. `DELETE /api/v1/datasets/{datasetId}`는 폴더와 하위 차트를 한 트랜잭션에서 삭제한다. 둘 다 204이며 썸네일은 커밋 후 비동기로 삭제한다.
+- 마지막 쓰기 후 90일이 지난 데이터셋 정리 스케줄러를 구현했다. `DATASET_RETENTION_ENABLED=false`가 기본이다.
+- 기본 테스트 92개(실패·오류·건너뜀 0)와 bootJar가 통과했다. 로컬 mac DB의 MySQL 통합 테스트 26개(데이터셋·차트 7개 포함)도 통과했다. 실제 S3 삭제는 미검증이다.
 
 ## 마이페이지 데이터셋·차트 페이지
 
