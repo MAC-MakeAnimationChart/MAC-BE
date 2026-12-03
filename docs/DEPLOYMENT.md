@@ -84,11 +84,12 @@ curl https://api.studiomac.co.kr/api/v1/health
 `/api/v1/health`는 프로세스 상태만, `/actuator/health`는 DB와 메일 연결까지 확인한다.
 이후 가입 → 저장 → 썸네일 → 마이페이지 → 다시 열기 → 삭제 → 탈퇴를 화면에서 확인한다.
 
-## 6. FE 연동
+## 6. FE 연동 참고
 
-- `NEXT_PUBLIC_API_BASE`를 넣어 다시 빌드한다. 2026-12-03 배포본은 mock 모드다.
-- `PATCH /api/v1/charts/{chartId}`는 multipart가 아니라 `application/json`이다. 현재 FE 요청은 415가 된다.
-- 차트 추가, 썸네일, 마이페이지 목록·상세·삭제 API를 연결한다.
+2026-12-03 FE `main`(`9141608`) 기준. FE 작업 목록은 FE 저장소의 `docs/TODO.md` 6-9를 따른다.
+
+- FE가 요청한 API가 `develop`에 있다: `GET /datasets/{id}`(표 데이터), `GET /charts/{id}`(figure), `DELETE /datasets/{id}`, `DELETE /charts/{id}`. 모두 `/api/v1` 아래이며 Bearer 인증이 필요하다.
+- 운영 기본값은 FE 결정과 같다: CORS `https://www.studiomac.co.kr`, 소셜 콜백 `https://www.studiomac.co.kr/auth/callback/<제공사>`, Secure 쿠키, 약관 버전 `v1`.
 
 ## 7. 검증 상태
 
