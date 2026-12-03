@@ -11,9 +11,15 @@ spring:
     # Local MySQL settings live in gitignored application-local.yml.
     # Production will use AWS RDS with a separately configured explicit profile.
     default: local
+  datasource:
+    hikari:
+      # RDS 시간대가 Asia/Seoul이어도 DB 기본값 CURRENT_TIMESTAMP가 UTC로 저장되게 한다.
+      connection-init-sql: "SET time_zone = '+00:00'"
   jpa:
     properties:
       hibernate.jdbc.time_zone: UTC
+      # UTC LocalDateTime을 JVM 시간대 변환 없이 그대로 저장한다. 없으면 KST 서버에서 9시간 어긋난다.
+      hibernate.type.java_time_use_direct_jdbc: true
     open-in-view: false
     hibernate:
       ddl-auto: validate
@@ -65,7 +71,7 @@ app:
     cron: ${DATASET_RETENTION_CRON:0 0 4 * * *}
     batch-size: ${DATASET_RETENTION_BATCH_SIZE:100}
   member-purge:
-    # S3 삭제 작업이 아직 없으므로 안전하게 기본 비활성화한다.
+    # 썸네일이 있으면 S3 삭제에 성공한 회원만 파기한다. S3 권한을 확인한 환경에서 활성화한다.
     enabled: ${MEMBER_PURGE_ENABLED:false}
     cron: ${MEMBER_PURGE_CRON:0 0 3 * * *}
     batch-size: ${MEMBER_PURGE_BATCH_SIZE:100}

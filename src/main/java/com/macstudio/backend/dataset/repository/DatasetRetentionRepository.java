@@ -24,6 +24,13 @@ public interface DatasetRetentionRepository extends Repository<Dataset, Long> {
             + "order by chart_id limit 1 for update", nativeQuery = true)
     Optional<ThumbnailReference> lockNextThumbnail(long datasetId);
 
+    /** 탈퇴 회원 파기에서 회원 행을 잠근 뒤 남은 썸네일 참조를 하나씩 처리한다. */
+    @Query(value = "select c.dataset_id as datasetId, c.chart_id as chartId, c.thumbnail_key as objectKey "
+            + "from dataset d join chart c on c.dataset_id = d.dataset_id "
+            + "where d.member_id = :memberId and c.thumbnail_key is not null "
+            + "order by c.chart_id limit 1 for update", nativeQuery = true)
+    Optional<MemberThumbnailReference> lockNextThumbnailOfMember(long memberId);
+
     @Modifying
     @Query(value = "update chart set thumbnail_key = null, thumbnail_size_bytes = null, "
             + "thumbnail_content_type = null, thumbnail_chart_revision = null, thumbnail_dataset_revision = null "
@@ -38,5 +45,9 @@ public interface DatasetRetentionRepository extends Repository<Dataset, Long> {
     interface ThumbnailReference {
         long getChartId();
         String getObjectKey();
+    }
+
+    interface MemberThumbnailReference extends ThumbnailReference {
+        long getDatasetId();
     }
 }

@@ -2,9 +2,12 @@ package com.macstudio.backend.member;
 
 import com.macstudio.backend.auth.repository.AuthChallengeRepository;
 import com.macstudio.backend.auth.repository.OAuthTransactionRepository;
+import com.macstudio.backend.dataset.repository.DatasetRetentionRepository;
+import com.macstudio.backend.dataset.repository.DatasetRetentionRepository.MemberThumbnailReference;
 import com.macstudio.backend.member.entity.Member;
 import com.macstudio.backend.member.repository.MemberRepository;
 import com.macstudio.backend.member.service.WithdrawnMemberPurgeService;
+import com.macstudio.backend.storage.service.ChartThumbnailStorage;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -18,7 +21,8 @@ import org.springframework.transaction.TransactionStatus;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 class WithdrawnMemberPurgeServiceTests {
@@ -74,6 +78,52 @@ class WithdrawnMemberPurgeServiceTests {
         verifyNoInteractions(fixture.challenges);
     }
 
+    /** 썸네일 S3 삭제와 참조 해제가 끝난 뒤에만 회원을 파기한다. */
+    @Test
+    void removesThumbnailsBeforeDeletingMember() {
+        Fixture fixture = fixture();
+        Member member = withdrawnMember(1L, "member@example.com", NOW);
+        var thumbnail = thumbnail();
+        when(fixture.members.findPurgeDueIds(10)).thenReturn(List.of(1L));
+        when(fixture.members.findPurgeDueByIdForUpdate(1L)).thenReturn(Optional.of(member));
+        when(fixture.retention.lockNextThumbnailOfMember(1L))
+                .thenReturn(Optional.of(thumbnail)).thenReturn(Optional.empty());
+        when(fixture.thumbnails.deleteForChart(3L, "key")).thenReturn(true);
+        when(fixture.retention.clearDeletedThumbnail(2L, 3L, "key")).thenReturn(1);
+
+        assertThat(fixture.service.purgeDueMembers(10))
+                .isEqualTo(new WithdrawnMemberPurgeService.PurgeResult(1, 1, 0, 0));
+        var order = inOrder(fixture.thumbnails, fixture.retention, fixture.members);
+        order.verify(fixture.thumbnails).deleteForChart(3L, "key");
+        order.verify(fixture.retention).clearDeletedThumbnail(2L, 3L, "key");
+        order.verify(fixture.members).delete(member);
+    }
+
+    /** S3 삭제가 실패하면 키를 잃지 않도록 회원과 참조를 보존한다. */
+    @Test
+    void keepsMemberWhenThumbnailDeletionFails() {
+        Fixture fixture = fixture();
+        Member member = withdrawnMember(1L, "member@example.com", NOW);
+        var thumbnail = thumbnail();
+        when(fixture.members.findPurgeDueIds(10)).thenReturn(List.of(1L));
+        when(fixture.members.findPurgeDueByIdForUpdate(1L)).thenReturn(Optional.of(member));
+        when(fixture.retention.lockNextThumbnailOfMember(1L)).thenReturn(Optional.of(thumbnail));
+        when(fixture.thumbnails.deleteForChart(3L, "key")).thenReturn(false);
+
+        assertThat(fixture.service.purgeDueMembers(10))
+                .isEqualTo(new WithdrawnMemberPurgeService.PurgeResult(1, 0, 0, 1));
+        verify(fixture.retention, never()).clearDeletedThumbnail(anyLong(), anyLong(), anyString());
+        verify(fixture.members, never()).delete(any());
+    }
+
+    private static MemberThumbnailReference thumbnail() {
+        var reference = mock(MemberThumbnailReference.class);
+        when(reference.getDatasetId()).thenReturn(2L);
+        when(reference.getChartId()).thenReturn(3L);
+        when(reference.getObjectKey()).thenReturn("key");
+        return reference;
+    }
+
     @Test
     void rejectsUnsafeBatchSizes() {
         Fixture fixture = fixture();
@@ -99,12 +149,15 @@ class WithdrawnMemberPurgeServiceTests {
         MemberRepository members = mock(MemberRepository.class);
         AuthChallengeRepository challenges = mock(AuthChallengeRepository.class);
         OAuthTransactionRepository oauth = mock(OAuthTransactionRepository.class);
+        DatasetRetentionRepository retention = mock(DatasetRetentionRepository.class);
+        ChartThumbnailStorage thumbnails = mock(ChartThumbnailStorage.class);
         PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
         when(manager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
-        var service = new WithdrawnMemberPurgeService(members, challenges, oauth, manager);
-        return new Fixture(service, members, challenges, oauth);
+        var service = new WithdrawnMemberPurgeService(members, challenges, oauth, retention, thumbnails, manager);
+        return new Fixture(service, members, challenges, oauth, retention, thumbnails);
     }
 
     private record Fixture(WithdrawnMemberPurgeService service, MemberRepository members,
-                           AuthChallengeRepository challenges, OAuthTransactionRepository oauth) {}
+                           AuthChallengeRepository challenges, OAuthTransactionRepository oauth,
+                           DatasetRetentionRepository retention, ChartThumbnailStorage thumbnails) {}
 }
