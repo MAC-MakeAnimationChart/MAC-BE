@@ -46,7 +46,23 @@ class BackendSmokeTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.macstudio.backend.dataset.service.DatasetUpdateService datasetUpdateService;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.macstudio.backend.dataset.service.EditorDetailQueryService editorDetails;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.macstudio.backend.dataset.service.DatasetDeletionService deletion;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.macstudio.backend.dataset.service.DatasetRetentionService retention;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.macstudio.backend.dataset.service.DatasetChartQueryService datasetChartQueryService;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.macstudio.backend.chart.service.ChartUpdateService chartUpdateService;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.macstudio.backend.chart.service.ChartThumbnailService chartThumbnailService;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.macstudio.backend.chart.service.ChartCreationService chartCreationService;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.macstudio.backend.chart.service.ChartThumbnailReadService chartThumbnailReadService;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.macstudio.backend.member.service.MyPageQueryService myPageQueryService;
     @LocalServerPort
     private int port;
 
@@ -63,7 +79,11 @@ class BackendSmokeTests {
         var apiDocs = get("/v3/api-docs", null);
         assertThat(apiDocs.statusCode()).isEqualTo(200);
         assertThat(apiDocs.body()).contains("/api/v1/datasets", "/api/v1/charts/{chartId}",
-                "multipart/form-data", "Idempotency-Key", "thumbnail");
+                "/api/v1/datasets/{datasetId}/charts",
+                "/api/v1/me/datasets",
+                "/api/v1/charts/{chartId}/thumbnail", "multipart/form-data",
+                "Idempotency-Key", "expectedDatasetRevision",
+                "basedOnDatasetRevision", "basedOnChartRevision");
         assertThat(get("/swagger-ui/index.html", null).statusCode()).isEqualTo(200);
     }
 
@@ -72,6 +92,18 @@ class BackendSmokeTests {
         assertThat(get("/api/v1/me", null).statusCode()).isEqualTo(401);
         assertThat(get("/api/v1/me", "invalid").statusCode()).isEqualTo(401);
         assertThat(withdraw(null, true).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void editorResourcesRequireBearerForReadsAndDeletes() throws Exception {
+        for (String path : java.util.List.of("/api/v1/charts/1", "/api/v1/datasets/1")) {
+            assertThat(get(path, null).statusCode()).isEqualTo(401);
+            var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                    .header("Origin", "http://localhost:3000")
+                    .header("Cookie", "mac_refresh=unused").DELETE().build();
+            assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
+        }
+        Mockito.verifyNoInteractions(editorDetails, deletion);
     }
 
     @Test

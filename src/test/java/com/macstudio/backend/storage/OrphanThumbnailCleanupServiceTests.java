@@ -3,6 +3,7 @@ package com.macstudio.backend.storage;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -27,7 +28,7 @@ class OrphanThumbnailCleanupServiceTests {
         String active = "dev/chart-thumbnails/1/active.png";
         String orphan = "dev/chart-thumbnails/2/orphan.png";
         String recent = "dev/chart-thumbnails/3/recent.png";
-        when(charts.findAllThumbnailKeys()).thenReturn(List.of(active));
+        when(charts.findReferencedThumbnailKeys(List.of(active, orphan, recent))).thenReturn(List.of(active));
         when(charts.existsByThumbnailKey(orphan)).thenReturn(false);
         when(s3.listObjectsV2(any(ListObjectsV2Request.class))).thenReturn(ListObjectsV2Response.builder()
                 .isTruncated(false)
@@ -47,5 +48,33 @@ class OrphanThumbnailCleanupServiceTests {
         assertThat(deleted.getValue().key()).isEqualTo(orphan);
         verify(charts).existsByThumbnailKey(orphan);
         verify(charts, never()).existsByThumbnailKey(active);
+    }
+
+    @Test
+    void continuesPastALivePrefixAndResumesInsideAPartiallyDeletedPage() {
+        S3Client s3 = org.mockito.Mockito.mock(S3Client.class);
+        ChartRepository charts = org.mockito.Mockito.mock(ChartRepository.class);
+        String prefix = "dev/chart-thumbnails/";
+        Instant old = Instant.now().minus(Duration.ofDays(2));
+        var active = S3Object.builder().key(prefix + "1/a.png").lastModified(old).build();
+        var first = S3Object.builder().key(prefix + "2/b.png").lastModified(old).build();
+        var second = S3Object.builder().key(prefix + "3/c.png").lastModified(old).build();
+        var head = ListObjectsV2Response.builder().contents(active).isTruncated(true).build();
+        var tail = ListObjectsV2Response.builder().contents(first, second).isTruncated(false).build();
+        var remainder = ListObjectsV2Response.builder().contents(second).isTruncated(false).build();
+        when(s3.listObjectsV2(any(ListObjectsV2Request.class))).thenReturn(head, tail, remainder, head);
+        when(charts.findReferencedThumbnailKeys(List.of(active.key()))).thenReturn(List.of(active.key()));
+        var service = new OrphanThumbnailCleanupService(s3, charts, "bucket", prefix);
+        Duration grace = Duration.ofHours(24);
+
+        assertThat(service.cleanup(1, 1, grace).deleted()).isZero();
+        assertThat(service.cleanup(2, 1, grace).deleted()).isOne();
+        assertThat(service.cleanup(2, 1, grace).deleted()).isOne();
+        assertThat(service.cleanup(1, 1, grace).deleted()).isZero();
+
+        var requests = ArgumentCaptor.forClass(ListObjectsV2Request.class);
+        verify(s3, times(4)).listObjectsV2(requests.capture());
+        assertThat(requests.getAllValues()).extracting(ListObjectsV2Request::startAfter)
+                .containsExactly(null, active.key(), first.key(), null);
     }
 }

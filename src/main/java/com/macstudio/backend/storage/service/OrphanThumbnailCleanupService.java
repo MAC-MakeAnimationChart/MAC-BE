@@ -11,6 +11,7 @@ import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.S3Object;
 
 /** DB가 참조하지 않는 오래된 차트 썸네일만 제한된 수로 정리한다. */
 @Service
@@ -21,6 +22,7 @@ public class OrphanThumbnailCleanupService {
     private final ChartRepository charts;
     private final String bucket;
     private final String prefix;
+    private String lastScannedKey;
 
     public OrphanThumbnailCleanupService(S3Client s3, ChartRepository charts,
             @Value("${app.storage.bucket}") String bucket,
@@ -31,26 +33,34 @@ public class OrphanThumbnailCleanupService {
         this.prefix = prefix.endsWith("/") ? prefix : prefix + "/";
     }
 
-    public CleanupResult cleanup(int scanLimit, int deleteLimit, Duration grace) {
+    public synchronized CleanupResult cleanup(int scanLimit, int deleteLimit, Duration grace) {
         if (scanLimit < 1 || scanLimit > 100_000 || deleteLimit < 1 || deleteLimit > scanLimit
                 || grace.isNegative() || grace.isZero()) {
             throw new IllegalArgumentException("Invalid orphan thumbnail cleanup limits");
         }
         Instant cutoff = Instant.now().minus(grace);
-        var referenced = new HashSet<>(charts.findAllThumbnailKeys());
         int scanned = 0;
         int deleted = 0;
         int failed = 0;
-        String token = null;
         try {
-            do {
+            while (scanned < scanLimit && deleted + failed < deleteLimit) {
                 int pageSize = Math.min(1000, scanLimit - scanned);
                 var response = s3.listObjectsV2(ListObjectsV2Request.builder()
                         .bucket(bucket).prefix(prefix).maxKeys(pageSize)
-                        .continuationToken(token).build());
-                for (var object : response.contents()) {
+                        .startAfter(lastScannedKey).build());
+                var objects = response.contents();
+                if (objects.isEmpty()) {
+                    lastScannedKey = null;
+                    break;
+                }
+                var referenced = new HashSet<>(charts.findReferencedThumbnailKeys(
+                        objects.stream().map(S3Object::key).toList()));
+                for (var object : objects) {
+                    if (deleted + failed >= deleteLimit) break;
                     scanned++;
-                    if (deleted >= deleteLimit || referenced.contains(object.key())
+                    // 실행 한도에 도달해도 다음 실행은 실제 검사한 마지막 키 바로 다음에서 이어진다.
+                    lastScannedKey = object.key();
+                    if (referenced.contains(object.key())
                             || object.lastModified() == null || !object.lastModified().isBefore(cutoff)) {
                         continue;
                     }
@@ -64,8 +74,12 @@ public class OrphanThumbnailCleanupService {
                         failed++;
                     }
                 }
-                token = response.isTruncated() ? response.nextContinuationToken() : null;
-            } while (token != null && scanned < scanLimit && deleted < deleteLimit);
+                if (!Boolean.TRUE.equals(response.isTruncated())
+                        && lastScannedKey.equals(objects.get(objects.size() - 1).key())) {
+                    lastScannedKey = null;
+                    break;
+                }
+            }
         } catch (SdkException exception) {
             failed++;
         }

@@ -24,6 +24,7 @@ class DatasetCreationMySqlTests extends LocalMySqlTestSupport {
     @Autowired DatasetRepository datasets;
     @Autowired ChartRepository charts;
     @Autowired DatasetCreationService service;
+    @Autowired jakarta.persistence.EntityManager entityManager;
     private final JsonMapper json = JsonMapper.builder().build();
 
     @Test
@@ -34,6 +35,8 @@ class DatasetCreationMySqlTests extends LocalMySqlTestSupport {
         DatasetCreateCommand command = command("sales-" + UUID.randomUUID());
 
         var created = service.create(member.getId().toString(), key, command);
+        entityManager.flush();
+        entityManager.clear();
         var replayed = service.create(member.getId().toString(), key, command);
 
         assertThat(replayed).isEqualTo(created);
@@ -53,6 +56,17 @@ class DatasetCreationMySqlTests extends LocalMySqlTestSupport {
                 command("different-" + UUID.randomUUID())))
                 .isInstanceOfSatisfying(ApiException.class,
                         exception -> assertThat(exception.code()).isEqualTo("IDEMPOTENCY_KEY_REUSED"));
+    }
+
+    /** JVM 시간대와 무관하게 DB에 실제 UTC 시각이 저장되는지 DB 시계로 확인한다. */
+    @Test
+    void storesUtcWallClockRegardlessOfJvmTimeZone() {
+        Member member = members.saveAndFlush(Member.createEmailMember(
+                "it-dataset-" + UUID.randomUUID() + "@example.invalid", "test-hash"));
+        Number drift = (Number) entityManager.createNativeQuery(
+                "SELECT ABS(TIMESTAMPDIFF(SECOND, created_at, UTC_TIMESTAMP())) FROM member WHERE member_id = ?1")
+                .setParameter(1, member.getId()).getSingleResult();
+        assertThat(drift.longValue()).isLessThan(60);
     }
 
     private DatasetCreateCommand command(String name) throws Exception {

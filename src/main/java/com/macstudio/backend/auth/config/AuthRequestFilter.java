@@ -33,7 +33,7 @@ public class AuthRequestFilter extends OncePerRequestFilter {
             reject(response, 415, "JSON_REQUIRED"); return;
         }
         int limit = path.endsWith("/send-code") ? 5 : 30;
-        // 위조 가능한 X-Forwarded-For 대신 실제 연결 주소를 사용한다.
+        // 헤더를 직접 읽지 않는다. 운영에서는 Tomcat이 신뢰 프록시의 X-Forwarded-For만 반영한 주소를 준다.
         if (!allow(request.getRemoteAddr() + "|" + path, limit)) { reject(response, 429, "AUTH_RATE_LIMITED"); return; }
         chain.doFilter(request, response);
     }

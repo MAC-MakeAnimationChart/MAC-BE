@@ -91,6 +91,7 @@ class DatasetCreationServiceTests {
                 "{\"headers\":[\"x\"],\"rows\":[]}", 37, 0, 1);
         ReflectionTestUtils.setField(existing, "id", 11L);
         ReflectionTestUtils.setField(existing, "createdAt", LocalDateTime.of(2026, 11, 24, 10, 0));
+        ReflectionTestUtils.setField(existing, "updatedAt", existing.getCreatedAt());
         Chart first = Chart.create(existing, "Chart", "BAR", 1, "{\"x\":\"x\"}");
         ReflectionTestUtils.setField(first, "id", 21L);
         when(datasets.findByMember_IdAndCreationRequestId(eq(7L), any(byte[].class)))
@@ -101,6 +102,69 @@ class DatasetCreationServiceTests {
                 .isInstanceOfSatisfying(ApiException.class,
                         exception -> assertThat(exception.code()).isEqualTo("IDEMPOTENCY_KEY_REUSED"));
         verify(datasets, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void replaysOriginalIdsAfterMysqlNormalizesJson() throws Exception {
+        Dataset dataset = storedDataset();
+        Chart chart = storedChart(dataset, 21L);
+        when(charts.findFirstByDataset_IdOrderByIdAsc(11L)).thenReturn(Optional.of(chart));
+
+        var replay = service.create("7", REQUEST_ID.toString(), command("sales"));
+
+        assertThat(replay.datasetId()).isEqualTo("11");
+        assertThat(replay.chartId()).isEqualTo("21");
+        verify(datasets, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void rejectsReplayWhenLastChartWasRemoved() {
+        storedDataset();
+        when(charts.findFirstByDataset_IdOrderByIdAsc(11L)).thenReturn(Optional.empty());
+
+        assertReplayUnavailable();
+    }
+
+    @Test
+    void rejectsIdenticalReplacementChartEvenForASameMillisecondWrite() {
+        Dataset dataset = storedDataset();
+        // 시계 역행·같은 밀리초 하한을 재현해 삭제 뒤 수정 시각이 생성과 구분되는지 확인한다.
+        LocalDateTime created = LocalDateTime.now(java.time.ZoneOffset.UTC).plusMinutes(1)
+                .truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        ReflectionTestUtils.setField(dataset, "createdAt", created);
+        ReflectionTestUtils.setField(dataset, "updatedAt", created);
+        dataset.touch();
+        assertThat(dataset.getUpdatedAt()).isAfter(created);
+        when(charts.findFirstByDataset_IdOrderByIdAsc(11L))
+                .thenReturn(Optional.of(storedChart(dataset, 22L)));
+
+        assertReplayUnavailable();
+    }
+
+    private void assertReplayUnavailable() {
+        assertThatThrownBy(() -> service.create("7", REQUEST_ID.toString(), command("sales")))
+                .isInstanceOfSatisfying(ApiException.class, error -> {
+                    assertThat(error.status().value()).isEqualTo(409);
+                    assertThat(error.code()).isEqualTo("IDEMPOTENCY_REPLAY_UNAVAILABLE");
+                });
+        verify(datasets, never()).saveAndFlush(any());
+    }
+
+    private Dataset storedDataset() {
+        Dataset dataset = Dataset.create(member, REQUEST_ID, "sales", 1,
+                "{\"rows\": [[\"Jan\", 10], [\"Feb\", 20]], \"headers\": [\"month\", \"sales\"]}", 56, 2, 2);
+        ReflectionTestUtils.setField(dataset, "id", 11L);
+        ReflectionTestUtils.setField(dataset, "createdAt", LocalDateTime.of(2026, 11, 24, 10, 0));
+        ReflectionTestUtils.setField(dataset, "updatedAt", dataset.getCreatedAt());
+        when(datasets.findByMember_IdAndCreationRequestId(eq(7L), any(byte[].class)))
+                .thenReturn(Optional.of(dataset));
+        return dataset;
+    }
+
+    private Chart storedChart(Dataset dataset, long chartId) {
+        Chart chart = Chart.create(dataset, "Chart", "BAR", 1, "{\"y\": \"sales\", \"x\": \"month\"}");
+        ReflectionTestUtils.setField(chart, "id", chartId);
+        return chart;
     }
 
     @Test

@@ -35,7 +35,7 @@ Java 17 / Spring Boot 4.1.1 / Gradle 기반 백엔드 초기 구조.
 - OpenAPI: http://localhost:8080/v3/api-docs
 
 ## MySQL 연결 및 설정
-현재는 Docker 없이 PC의 MySQL 서버에 `root`로 접속하며, 이 서버에 `mac` DB를 생성해 둔 상태다. AWS RDS for MySQL은 향후 운영 환경에서만 사용하며 아직 구축하지 않았다. 환경 구분·SQL 적용·검증 계획은 [DB 환경 문서](docs/DATABASE.md)를 따른다.
+현재는 Docker 없이 PC의 MySQL 서버에 `root`로 접속하며, 이 서버에 `mac` DB를 생성해 둔 상태다. AWS RDS에는 `mac_dev`·`mac_prod` 스키마를 적용했다. 환경 구분·SQL 적용·검증 계획은 [DB 환경 문서](docs/DATABASE.md)를 따른다.
 
 `src/main/resources/application-local.yml`에 DB 주소·계정·비밀번호를 둔다.
 이 파일은 `.gitignore` 대상이며 배포 JAR에서도 제외한다.
@@ -53,7 +53,7 @@ Java 17 / Spring Boot 4.1.1 / Gradle 기반 백엔드 초기 구조.
 
 - DB 생성 구문: `sql/00_create_database.sql`
 - `ddl-auto=validate` 유지. local의 Flyway는 검토 SQL이 자동 적용되지 않게 비활성화.
-- dev/prod YAML은 현재 불필요하여 제거. 배포 환경은 추후 별도 설계.
+- 운영은 `application-prod.yml`과 환경 변수를 사용한다. 배포 절차는 [배포 인수인계](docs/DEPLOYMENT.md)를 따른다.
 - local의 JWT 임시 키는 재시작 시 바뀜. S3/SMTP 연결은 이번 검증에 포함하지 않음.
 - 설정 변경 후 서버를 재시작해야 새 DB 설정이 반영됨.
 
