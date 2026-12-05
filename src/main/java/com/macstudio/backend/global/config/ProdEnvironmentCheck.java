@@ -1,9 +1,15 @@
 package com.macstudio.backend.global.config;
 
+import com.macstudio.backend.auth.service.VerificationMailSender;
+import jakarta.mail.internet.AddressException;
+import jakarta.mail.internet.InternetAddress;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,6 +20,7 @@ import org.springframework.core.env.Environment;
 @Configuration(proxyBeanMethods = false)
 @Profile("prod")
 public class ProdEnvironmentCheck {
+    private static final Logger log = LoggerFactory.getLogger(ProdEnvironmentCheck.class);
     private static final Map<String, String> REQUIRED = new LinkedHashMap<>();
     static {
         REQUIRED.put("spring.datasource.url", "DB_URL");
@@ -41,8 +48,33 @@ public class ProdEnvironmentCheck {
                 && environment.getProperty("app.storage.bucket", "").isBlank()) {
             missing.add("S3_BUCKET");
         }
+        if (environment.getProperty("spring.mail.properties.mail.smtp.auth", Boolean.class, true)) {
+            if (environment.getProperty("spring.mail.username", "").isBlank()) missing.add("MAIL_USERNAME");
+            if (environment.getProperty("spring.mail.password", "").isBlank()) missing.add("MAIL_PASSWORD");
+        }
         if (!missing.isEmpty()) {
             throw new IllegalStateException("Missing required prod environment variables: " + String.join(", ", missing));
+        }
+        String mailFrom = environment.getProperty("app.auth.mail-from", "");
+        if (!VerificationMailSender.isValidFromAddress(mailFrom)) {
+            throw new IllegalStateException("Invalid prod environment variable: MAIL_FROM must be an email address "
+                    + "such as noreply@example.com or \"MAC Studio <noreply@example.com>\"");
+        }
+        warnIfSenderDiffersFromLogin(mailFrom, environment.getProperty("spring.mail.username", ""));
+    }
+
+    /** SMTP 로그인 계정과 발신 주소가 다르면 553(발신자 거부)이 날 수 있음을 값 없이 경고한다. */
+    private static void warnIfSenderDiffersFromLogin(String mailFrom, String username) {
+        if (username.indexOf('@') < 0) return;
+        try {
+            String sender = InternetAddress.parse(mailFrom.strip(), true)[0].getAddress().toLowerCase(Locale.ROOT);
+            if (!sender.equals(username.strip().toLowerCase(Locale.ROOT))) {
+                log.warn("MAIL_FROM 주소가 MAIL_USERNAME과 다르다. SMTP 제공사에 등록된 발신 주소가 아니면 553으로 거부되거나 "
+                        + "발신 주소가 로그인 계정으로 바뀔 수 있다.");
+            }
+        }
+        catch (AddressException ignored) {
+            // 형식은 위에서 이미 검증했다.
         }
     }
 }

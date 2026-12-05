@@ -46,8 +46,8 @@ aws ssm start-session --profile mac-dev --region ap-northeast-2 --target <BASTIO
 | `DB_USERNAME`, `DB_PASSWORD` | O | 앱 전용 계정 |
 | `JWT_SECRET_BASE64` | O | 32바이트 이상 난수의 Base64. 바꾸면 발급된 Access 토큰이 무효가 된다 |
 | `AUTH_HMAC_SECRET_BASE64` | O | JWT 키와 다른 32바이트 이상 난수의 Base64 |
-| `MAIL_HOST`, `MAIL_FROM` | O | SMTP 서버와 발신 주소. `MAIL_FROM`은 표시 이름이 아닌 이메일 주소여야 하며 아니면 발송이 503으로 실패한다 |
-| `MAIL_USERNAME`, `MAIL_PASSWORD` | 대부분 O | SMTP 인증을 쓰는 경우. `MAIL_PORT` 기본 587 |
+| `MAIL_HOST`, `MAIL_FROM` | O | SMTP 서버와 발신 주소. `MAIL_FROM`은 `noreply@example.com` 또는 `MAC Studio <noreply@example.com>` 형식이어야 하며, 아니면 앱이 시작하지 않는다. 로그인 계정이 아닌 주소는 제공사에 발신 주소로 등록해야 한다(아니면 553) |
+| `MAIL_USERNAME`, `MAIL_PASSWORD` | O(`MAIL_SMTP_AUTH=false`면 생략) | SMTP 로그인 계정과 비밀번호. Gmail은 계정 비밀번호가 아니라 2단계 인증을 켠 뒤 만든 앱 비밀번호. `MAIL_PORT` 기본 587 |
 | `S3_BUCKET` | O | `S3_ENABLED` 기본 true |
 | `GOOGLE_`, `KAKAO_`, `NAVER_` + `OAUTH_CLIENT_ID`/`OAUTH_CLIENT_SECRET` | 소셜 사용 시 | 없으면 해당 제공사만 503 |
 | `CORS_ALLOWED_ORIGINS` | | 기본 `https://www.studiomac.co.kr` |
@@ -56,6 +56,18 @@ aws ssm start-session --profile mac-dev --region ap-northeast-2 --target <BASTIO
 | `DATASET_RETENTION_ENABLED`, `S3_ORPHAN_CLEANUP_ENABLED`, `MEMBER_PURGE_ENABLED` | | 기본 false. S3 삭제 확인 후 true. 약관의 90일·3개월 삭제에 필요하다 |
 
 필수 값이 없으면 앱은 `Missing required prod environment variables: ...`로 변수 이름만 출력하고 종료한다.
+
+### 메일 발송 오류 확인
+
+API는 발송 실패를 503 `MAIL_SEND_FAILED`(설정 오류는 `MAIL_NOT_CONFIGURED`)로만 알린다. 원인은 앱 로그의
+`인증 메일 발송 실패 (... smtpReplyCode=..., smtpReply=...)` 줄에서 확인한다. 수신자와 인증코드는 남기지 않고, 응답 속 이메일 앞부분은 `***@`로 가린다.
+
+| 응답 | 뜻 | 확인할 것 |
+|---|---|---|
+| 535 | SMTP 로그인 거부 | `MAIL_USERNAME`이 앱 비밀번호를 만든 계정과 같은지, `MAIL_PASSWORD`가 유효한 앱 비밀번호인지(계정 비밀번호를 바꾸면 기존 앱 비밀번호는 폐기됨), 2단계 인증이 켜져 있는지, 환경 변수 값에 따옴표·줄바꿈이 섞이지 않았는지 |
+| 553 | 발신 주소 거부 | `MAIL_FROM`이 로그인 계정 주소이거나 제공사에 등록된 발신 주소인지. 다르면 시작 로그에 경고가 남는다 |
+
+환경 변수를 고친 뒤에는 앱을 재시작해야 반영된다.
 미참조 정리 배치는 DB에 없는 썸네일을 S3에서 지운다. 같은 prefix를 서로 다른 DB가 공유하지 않도록 한다.
 
 ## 4. nginx

@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
         classes = ProdProfileTests.App.class,
         properties = {"DB_URL=jdbc:mysql://unused/mac_prod", "DB_USERNAME=unused", "DB_PASSWORD=unused",
                 "AUTH_HMAC_SECRET_BASE64=unused", "MAIL_HOST=localhost", "MAIL_FROM=test@example.com",
+                "MAIL_USERNAME=test@example.com", "MAIL_PASSWORD=unused",
                 "S3_BUCKET=unused"})
 class ProdProfileTests {
     @LocalServerPort
@@ -48,14 +49,48 @@ class ProdProfileTests {
                 .withProperty("app.storage.enabled", "true");
         assertThatThrownBy(() -> ProdEnvironmentCheck.verify(environment))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContainingAll("DB_PASSWORD", "JWT_SECRET_BASE64", "MAIL_HOST", "S3_BUCKET")
+                .hasMessageContainingAll("DB_PASSWORD", "JWT_SECRET_BASE64", "MAIL_HOST", "S3_BUCKET",
+                        "MAIL_USERNAME", "MAIL_PASSWORD")
                 .hasMessageNotContaining("DB_URL")
                 .hasMessageNotContaining("secret-host");
         for (String property : new String[]{"spring.datasource.username", "spring.datasource.password",
                 "app.jwt.secret-base64", "app.auth.hmac-secret-base64", "spring.mail.host", "app.auth.mail-from",
-                "app.storage.bucket"}) {
+                "app.storage.bucket", "spring.mail.username", "spring.mail.password"}) {
             environment.setProperty(property, "value");
         }
+        environment.setProperty("app.auth.mail-from", "noreply@example.com");
+        assertThatCode(() -> ProdEnvironmentCheck.verify(environment)).doesNotThrowAnyException();
+    }
+
+    /** 이메일 형식이 아닌 MAIL_FROM은 값 노출 없이 시작 단계에서 거절한다. */
+    @Test
+    void rejectsMailFromThatIsNotAnEmailAddress() {
+        var environment = new MockEnvironment();
+        for (String property : new String[]{"spring.datasource.url", "spring.datasource.username",
+                "spring.datasource.password", "app.jwt.secret-base64", "app.auth.hmac-secret-base64",
+                "spring.mail.host", "spring.mail.username", "spring.mail.password"}) {
+            environment.setProperty(property, "value");
+        }
+        environment.setProperty("app.auth.mail-from", "SecretSender");
+        assertThatThrownBy(() -> ProdEnvironmentCheck.verify(environment))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("MAIL_FROM")
+                .hasMessageNotContaining("SecretSender");
+        environment.setProperty("app.auth.mail-from", "MAC Studio <noreply@example.com>");
+        assertThatCode(() -> ProdEnvironmentCheck.verify(environment)).doesNotThrowAnyException();
+    }
+
+    /** SMTP 인증을 끈 중계 서버는 계정 없이도 시작할 수 있다. */
+    @Test
+    void allowsMissingSmtpCredentialsWhenAuthIsDisabled() {
+        var environment = new MockEnvironment();
+        for (String property : new String[]{"spring.datasource.url", "spring.datasource.username",
+                "spring.datasource.password", "app.jwt.secret-base64", "app.auth.hmac-secret-base64",
+                "spring.mail.host"}) {
+            environment.setProperty(property, "value");
+        }
+        environment.setProperty("app.auth.mail-from", "noreply@example.com");
+        environment.setProperty("spring.mail.properties.mail.smtp.auth", "false");
         assertThatCode(() -> ProdEnvironmentCheck.verify(environment)).doesNotThrowAnyException();
     }
 
