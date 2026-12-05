@@ -10,17 +10,42 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 import jakarta.mail.MessagingException;
+import jakarta.mail.internet.AddressException;
+import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** SMTP 전송만 담당하며 DB 트랜잭션이나 인증 상태를 변경하지 않는다. */
 @Component
 public class VerificationMailSender {
     private final ObjectProvider<JavaMailSender> sender;
+    private static final Logger log = LoggerFactory.getLogger(VerificationMailSender.class);
+    private static final Pattern EMAIL_LOCAL_PART = Pattern.compile("[^\\s<>@\"',;:()]+@");
+    private static final int MAX_LOGGED_REPLY = 300;
     private final String from;
+    private final boolean fromValid;
     /** SMTP Bean과 발신 주소를 받는다. 미설정 상태에서는 실제 발송을 거절한다. */
     public VerificationMailSender(ObjectProvider<JavaMailSender> sender, @Value("${app.auth.mail-from:}") String from) {
-        this.sender = sender; this.from = from;
+        this.sender = sender; this.from = from == null ? "" : from.strip();
+        this.fromValid = this.from.isEmpty() || isValidFromAddress(this.from);
+        if (!fromValid) log.warn("app.auth.mail-from(MAIL_FROM)이 이메일 주소 형식이 아니어서 인증 메일을 보낼 수 없다.");
+    }
+
+    /** 발신 주소가 '@'를 포함한 단일 주소(표시 이름 포함 가능)인지 확인한다. 값은 로그에 남기지 않는다. */
+    public static boolean isValidFromAddress(String value) {
+        if (value == null || value.isBlank()) return false;
+        try {
+            InternetAddress[] parsed = InternetAddress.parse(value.strip(), true);
+            if (parsed.length != 1) return false;
+            parsed[0].validate();
+            return parsed[0].getAddress() != null && parsed[0].getAddress().indexOf('@') > 0;
+        }
+        catch (AddressException e) {
+            return false;
+        }
     }
     /** SMTP 요청을 제출하고 실패 시 내부 서버 정보 대신 공통 오류만 전달한다. */
     public void send(String email, String code, long expiresIn) {
@@ -29,8 +54,11 @@ public class VerificationMailSender {
     /** 인증 목적에 맞는 제목과 안내를 사용해 SMTP 요청을 제출한다. */
     public void send(String email, String code, long expiresIn, AuthPurpose purpose) {
         JavaMailSender mailSender = sender.getIfAvailable();
-        if (mailSender == null || from.isBlank()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
-                "MAIL_NOT_CONFIGURED", "메일 발송 설정이 필요합니다.");
+        if (mailSender == null || from.isBlank() || !fromValid) {
+            log.warn("인증 메일 미발송: 메일 설정 누락 또는 오류 (smtpBean={}, mailFromSet={}, mailFromValid={})",
+                    mailSender != null, !from.isBlank(), fromValid);
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "MAIL_NOT_CONFIGURED", "메일 발송 설정이 필요합니다.");
+        }
         MimeMessage message = mailSender.createMimeMessage();
         try {
             var helper = new MimeMessageHelper(message, MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED,
@@ -42,9 +70,57 @@ public class VerificationMailSender {
             mailSender.send(message);
         }
         catch (MessagingException | MailException e) {
+            logSendFailure(purpose, e);
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "MAIL_SEND_FAILED",
                     "메일 발송에 실패했습니다. 잠시 후 다시 시도해 주세요.");
         }
+    }
+
+    /** SMTP 응답 코드와 이메일 주소를 가린 서버 응답만 남긴다. 수신자·인증코드·자격 증명은 남기지 않는다. */
+    private void logSendFailure(AuthPurpose purpose, Exception e) {
+        Throwable smtp = smtpCause(e);
+        Integer replyCode = replyCode(smtp);
+        log.warn("인증 메일 발송 실패 (purpose={}, error={}, smtpReplyCode={}, smtpReply={})",
+                purpose, smtp.getClass().getSimpleName(), replyCode == null ? "unknown" : replyCode,
+                maskedReply(smtp.getMessage()));
+    }
+
+    /** Spring 예외 안쪽의 실제 JavaMail 예외를 찾는다. 응답 코드가 있는 예외를 우선한다. */
+    private static Throwable smtpCause(Exception e) {
+        Throwable best = e;
+        java.util.ArrayDeque<Throwable> queue = new java.util.ArrayDeque<>();
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        queue.add(e);
+        while (!queue.isEmpty()) {
+            Throwable t = queue.poll();
+            if (!seen.add(t)) continue;
+            if (replyCode(t) != null) return t;
+            if (t instanceof MessagingException && best == e) best = t;
+            if (t.getCause() != null) queue.add(t.getCause());
+            if (t instanceof MessagingException m && m.getNextException() != null) queue.add(m.getNextException());
+            if (t instanceof MailSendException m) queue.addAll(m.getFailedMessages().values());
+        }
+        return best;
+    }
+
+    /** Angus SMTP 예외의 getReturnCode()를 컴파일 의존성 없이 읽는다. */
+    private static Integer replyCode(Throwable t) {
+        if (t == null) return null;
+        try {
+            Object code = t.getClass().getMethod("getReturnCode").invoke(t);
+            return code instanceof Integer i && i > 0 ? i : null;
+        }
+        catch (ReflectiveOperationException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    /** 서버 응답 안의 이메일 로컬 파트를 가리고 길이를 제한한다. */
+    static String maskedReply(String message) {
+        if (message == null || message.isBlank()) return "";
+        String oneLine = message.replaceAll("\\s+", " ").strip();
+        String masked = EMAIL_LOCAL_PART.matcher(oneLine).replaceAll("***@");
+        return masked.length() <= MAX_LOGGED_REPLY ? masked : masked.substring(0, MAX_LOGGED_REPLY) + "...";
     }
 
     /** HTML을 표시하지 않는 메일 클라이언트를 위한 동일 내용의 안전한 대체 본문. */
