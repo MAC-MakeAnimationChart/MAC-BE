@@ -37,6 +37,12 @@ public class RefreshToken {
     public void revoke(Instant now) { if (revokedAt == null) revokedAt = utc(now).isBefore(issuedAt) ? issuedAt : utc(now); }
     /** 폐기되지 않았고 토큰 및 family가 모두 유효한지 검사한다. */
     public boolean isUsable(Instant now) { var time = utc(now); return revokedAt == null && !time.isBefore(issuedAt) && time.isBefore(expiresAt) && time.isBefore(familyExpiresAt); }
+    /** 폐기 후 유예 시간이 지나지 않았고 토큰·family 기한이 남았는지 확인한다. 회전 여부는 서비스가 후속 토큰으로 판단한다. */
+    public boolean isWithinReuseGrace(Instant now, Duration grace) {
+        if (revokedAt == null || grace.isZero() || grace.isNegative()) return false;
+        var time = utc(now);
+        return time.isBefore(revokedAt.plus(grace)) && time.isBefore(expiresAt) && time.isBefore(familyExpiresAt);
+    }
     /** family 식별자를 외부에서 변경할 수 없도록 복사한다. */
     public byte[] getFamilyId() { return familyId.clone(); }
     /** UTC 밀리초로 DB 시각을 통일한다. */

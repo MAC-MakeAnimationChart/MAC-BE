@@ -26,6 +26,16 @@ IAM 역할 최소 권한: 버킷의 `s3:ListBucket`(prefix `prod/chart-thumbnail
 
 `sql/06_full_schema_drop_create.sql`은 모든 테이블을 **삭제**하므로 RDS에서 실행하지 않는다.
 
+### 스키마 변경 이력 (배포 전에 적용)
+
+ddl-auto=validate라 컬럼이 없으면 앱이 시작하지 않는다. 아래 ALTER를 `mac_dev`, `mac_prod`에 먼저 적용한 뒤 새 JAR를 배포한다.
+
+| 날짜 | 내용 | SQL |
+|---|---|---|
+| 2026-12-06 | 차트 추가 Idempotency-Key | `ALTER TABLE chart ADD COLUMN creation_request_id BINARY(16) NULL AFTER dataset_id, ADD CONSTRAINT uk_chart_dataset_creation_request UNIQUE (dataset_id, creation_request_id);` |
+
+기존 행은 NULL로 남으며 정리할 필요가 없다. 적용 확인: `SHOW CREATE TABLE chart;`
+
 ### RDS 관리 접속 (SSM)
 
 RDS는 private이므로 같은 계정의 관리 접속용 EC2(SSM 전용)을 거쳐 접속한다. SSH 키는 없다. AWS CLI 로그인과 Session Manager 플러그인이 필요하다. 2026-12-03 접속을 확인했다.
@@ -53,7 +63,8 @@ aws ssm start-session --profile mac-dev --region ap-northeast-2 --target <BASTIO
 | `CORS_ALLOWED_ORIGINS` | | 기본 `https://www.studiomac.co.kr` |
 | `<제공사>_OAUTH_REDIRECT_URIS` | | 기본 `https://www.studiomac.co.kr/auth/callback/<제공사>`. 제공사 콘솔에도 같은 값을 등록한다 |
 | `S3_THUMBNAIL_PREFIX` | | 기본 `prod/chart-thumbnails/` |
-| `DATASET_RETENTION_ENABLED`, `S3_ORPHAN_CLEANUP_ENABLED`, `MEMBER_PURGE_ENABLED` | | 기본 false. S3 삭제 확인 후 true. 약관의 90일·3개월 삭제에 필요하다 |
+| `DATASET_RETENTION_ENABLED`, `S3_ORPHAN_CLEANUP_ENABLED`, `MEMBER_PURGE_ENABLED` | | prod 기본 true(local·기본 프로필은 false). 약관의 90일·3개월 삭제에 필요하므로 끄지 않는다. 배포 env에 `false`가 남아 있으면 지운다. EC2 IAM 역할에 썸네일 prefix의 `s3:ListBucket`·`s3:DeleteObject` 권한이 있어야 한다 |
+| `AUTH_REFRESH_REUSE_GRACE_SECONDS` | | 기본 30(0~60). 회전 직후 같은 Refresh가 다시 와도(새로고침·다중 탭) 이 시간 안이면 로그아웃시키지 않는다. 0이면 즉시 재사용 탐지 |
 
 필수 값이 없으면 앱은 `Missing required prod environment variables: ...`로 변수 이름만 출력하고 종료한다.
 
@@ -101,6 +112,9 @@ curl https://api.studiomac.co.kr/api/v1/health
 2026-12-03 FE `main`(`9141608`) 기준. FE 작업 목록은 FE 저장소의 `docs/TODO.md` 6-9를 따른다.
 
 - FE가 요청한 API가 `develop`에 있다: `GET /datasets/{id}`(표 데이터), `GET /charts/{id}`(figure), `DELETE /datasets/{id}`, `DELETE /charts/{id}`. 모두 `/api/v1` 아래이며 Bearer 인증이 필요하다.
+- 2026-12-06 운영 QA 후속(FE 반영 필요):
+  - `POST /datasets/{id}/charts`에 선택 헤더 `Idempotency-Key`(UUID)를 보낸다. 저장 한 번에 UUID 하나를 만들고 재시도에는 같은 값을 쓴다. 로그인 후 저장 이어 하기에서 같은 차트가 3개 생기던 문제를 서버에서 막는다.
+  - `POST /auth/refresh`는 동시에 하나만 보낸다(single-flight). 서버는 회전 후 30초 안의 중복 refresh를 허용하지만, refresh가 401이면 캐시된 화면 대신 로그인 화면으로 안내한다.
 - 운영 기본값은 FE 결정과 같다: CORS `https://www.studiomac.co.kr`, 소셜 콜백 `https://www.studiomac.co.kr/auth/callback/<제공사>`, Secure 쿠키, 약관 버전 `v1`.
 
 ## 7. 검증 상태

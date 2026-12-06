@@ -27,6 +27,14 @@ app:
   storage:
     enabled: ${S3_ENABLED:true}
     thumbnail-prefix: ${S3_THUMBNAIL_PREFIX:prod/chart-thumbnails/}
+    # 약관·개인정보 처리방침의 보관 기한(저장 데이터 90일, 탈퇴 후 3개월)을 지키기 위해 운영에서는 기본으로 켠다.
+    # 끄려면 환경 변수에 명시적으로 false를 준다.
+    orphan-cleanup:
+      enabled: ${S3_ORPHAN_CLEANUP_ENABLED:true}
+  dataset-retention:
+    enabled: ${DATASET_RETENTION_ENABLED:true}
+  member-purge:
+    enabled: ${MEMBER_PURGE_ENABLED:true}
   auth:
     social:
       google:

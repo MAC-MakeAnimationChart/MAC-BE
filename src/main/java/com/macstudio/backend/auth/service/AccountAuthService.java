@@ -4,6 +4,7 @@ import com.macstudio.backend.auth.config.AuthPolicy;
 import com.macstudio.backend.auth.dto.*;
 import com.macstudio.backend.auth.entity.AuthChallenge;
 import com.macstudio.backend.auth.entity.AuthPurpose;
+import com.macstudio.backend.auth.entity.RefreshToken;
 import com.macstudio.backend.auth.repository.*;
 import com.macstudio.backend.member.entity.*;
 import com.macstudio.backend.member.repository.*;
@@ -108,7 +109,10 @@ public class AccountAuthService {
         });
     }
 
-    /** 회원 잠금 아래 Refresh를 회전한다. 재사용 시 family 폐기를 커밋한 후 401을 반환한다. */
+    /**
+     * 회원 잠금 아래 Refresh를 회전한다. 재사용 시 family 폐기를 커밋한 후 401을 반환한다.
+     * 단, 회전 직후 유예 시간 안에 같은 토큰이 다시 오면(새로고침·다중 탭 경합) 같은 family로 재발급한다.
+     */
     public TokenService.IssuedTokens refresh(String rawToken) {
         if (!validTokenShape(rawToken)) throw refreshError();
         var result = transaction.execute(s -> {
@@ -119,15 +123,28 @@ public class AccountAuthService {
             if (member.isEmpty()) return null;
             var stored = refreshTokens.findByHashForUpdate(hash).orElseThrow();
             Instant now = clock.instant();
-            if (!member.get().isActive() || !stored.isUsable(now)) {
-                refreshTokens.findActiveFamily(memberId.get(), stored.getFamilyId()).forEach(t -> t.revoke(now));
-                return null;
+            if (member.get().isActive() && stored.isUsable(now)) {
+                stored.revoke(now);
+                return tokens.rotate(member.get(), stored, now);
             }
-            stored.revoke(now);
-            return tokens.rotate(member.get(), stored, now);
+            var family = refreshTokens.findActiveFamily(memberId.get(), stored.getFamilyId());
+            if (member.get().isActive() && rotatedWithinGrace(stored, family, now)) {
+                return tokens.rotate(member.get(), stored, now);
+            }
+            family.forEach(t -> t.revoke(now));
+            return null;
         });
         if (result == null) throw refreshError();
         return result;
+    }
+
+    /**
+     * 회전으로 폐기된 토큰만 유예한다. 로그아웃·탈퇴·비밀번호 재설정은 family 전체를 폐기하므로
+     * 폐기 이후 발급된 활성 후속 토큰이 없어 유예 대상이 되지 않는다.
+     */
+    private boolean rotatedWithinGrace(RefreshToken stored, List<RefreshToken> activeFamily, Instant now) {
+        if (!stored.isWithinReuseGrace(now, Duration.ofSeconds(policy.refreshReuseGraceSeconds()))) return false;
+        return activeFamily.stream().anyMatch(t -> t.isUsable(now) && !t.getIssuedAt().isBefore(stored.getRevokedAt()));
     }
 
     /** 현재 토큰 family만 폐기한다. 없는 토큰과 반복 로그아웃은 성공으로 처리한다. */

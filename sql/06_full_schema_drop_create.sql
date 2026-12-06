@@ -71,6 +71,7 @@ CREATE TABLE dataset (
 CREATE TABLE chart (
     chart_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     dataset_id BIGINT UNSIGNED NOT NULL,
+    creation_request_id BINARY(16) NULL,
     title VARCHAR(255) NOT NULL DEFAULT '',
     chart_type VARCHAR(30) NOT NULL,
     figure_schema_version SMALLINT UNSIGNED NOT NULL DEFAULT 1,
@@ -87,6 +88,8 @@ CREATE TABLE chart (
         ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (chart_id),
     KEY idx_chart_dataset_updated (dataset_id, updated_at),
+    CONSTRAINT uk_chart_dataset_creation_request
+        UNIQUE (dataset_id, creation_request_id),
     CONSTRAINT ck_chart_schema_version
         CHECK (figure_schema_version >= 1),
     CONSTRAINT ck_chart_revision

@@ -15,5 +15,7 @@ public record AuthPolicy(
         @NotBlank @Size(max = 40) String termsVersion,
         @NotBlank @Size(max = 40) String privacyVersion,
         @Min(1) int sendsPerHour,
-        boolean secureCookie
+        boolean secureCookie,
+        /** 회전 직후 같은 Refresh가 다시 오면(새로고침·다중 탭 경합) family를 폐기하지 않고 재발급하는 유예 시간. 0이면 끈다. */
+        @Min(0) @Max(60) long refreshReuseGraceSeconds
 ) {}

@@ -9,6 +9,7 @@ import com.macstudio.backend.dataset.entity.Dataset;
 import com.macstudio.backend.dataset.repository.DatasetRepository;
 import com.macstudio.backend.global.exception.ApiException;
 import java.time.ZoneOffset;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -35,20 +36,33 @@ public class ChartCreationService {
     }
 
     public ChartCreateResponse create(String subject, String datasetIdValue, ChartCreateCommand command) {
+        return create(subject, datasetIdValue, null, command);
+    }
+
+    /** Idempotency-Key가 있으면 같은 키의 재시도에 최초 생성 결과를 다시 돌려준다. 없으면 매번 새로 만든다. */
+    public ChartCreateResponse create(String subject, String datasetIdValue, String idempotencyKey,
+            ChartCreateCommand command) {
         long memberId = parsePositiveLong(subject, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
         long datasetId = parsePositiveLong(datasetIdValue, HttpStatus.BAD_REQUEST, "INVALID_DATASET_ID");
+        UUID requestId = idempotencyKey == null ? null : parseRequestId(idempotencyKey);
         PreparedChartCreate prepared = validator.validate(command);
         ChartCreateResponse response = transaction.execute(status ->
-                createInTransaction(memberId, datasetId, prepared));
+                createInTransaction(memberId, datasetId, requestId, prepared));
         if (response == null) throw new IllegalStateException("Chart creation transaction returned no result");
         return response;
     }
 
     /** 데이터셋을 잠근 상태에서 stale 데이터 기반 생성과 회원 저장량 초과를 차단한다. */
-    private ChartCreateResponse createInTransaction(long memberId, long datasetId,
+    private ChartCreateResponse createInTransaction(long memberId, long datasetId, UUID requestId,
             PreparedChartCreate prepared) {
         Dataset dataset = datasets.findOwnedByIdForUpdate(datasetId, memberId).orElseThrow(this::notFound);
         if (!dataset.getMember().isActive()) throw unauthorized();
+        // 데이터셋 잠금 아래에서 조회하므로 동시 재시도도 직렬화되어 하나만 생성된다.
+        if (requestId != null) {
+            var existing = charts.findByDatasetIdAndCreationRequestId(dataset.getId(),
+                    Chart.creationRequestBytes(requestId));
+            if (existing.isPresent()) return replay(dataset, existing.get(), prepared);
+        }
         if (dataset.getRevision() != prepared.expectedDatasetRevision()) throw revisionConflict();
 
         long currentStorage = datasets.calculateStorageBytes(memberId);
@@ -58,13 +72,52 @@ public class ChartCreationService {
                     "회원 저장 용량을 초과했습니다.");
         }
 
-        Chart chart = charts.saveAndFlush(Chart.create(dataset, prepared.title(),
-                prepared.chartType(), prepared.figureSchemaVersion(), prepared.figureJson()));
+        Chart created = requestId == null
+                ? Chart.create(dataset, prepared.title(), prepared.chartType(),
+                        prepared.figureSchemaVersion(), prepared.figureJson())
+                : Chart.create(dataset, requestId, prepared.title(), prepared.chartType(),
+                        prepared.figureSchemaVersion(), prepared.figureJson());
+        Chart chart = charts.saveAndFlush(created);
         dataset.touch();
         datasets.flush();
+        return response(dataset, chart);
+    }
+
+    /** 최초 생성 이후 바뀌지 않은 차트이고 명령이 같을 때만 최초 결과를 재현한다. */
+    private ChartCreateResponse replay(Dataset dataset, Chart chart, PreparedChartCreate prepared) {
+        boolean same = chart.getTitle().equals(prepared.title())
+                && chart.getChartType().equals(prepared.chartType())
+                && chart.getFigureSchemaVersion() == prepared.figureSchemaVersion();
+        if (chart.getRevision() != 1L) {
+            if (!same) throw idempotencyKeyReused();
+            throw new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_REPLAY_UNAVAILABLE",
+                    "최초 저장 이후 차트가 변경되었습니다. 현재 차트를 다시 조회해 주세요.");
+        }
+        if (!same || !validator.sameStoredJson(chart.getFigureJson(), prepared.figureJson())) {
+            throw idempotencyKeyReused();
+        }
+        return response(dataset, chart);
+    }
+
+    private static ChartCreateResponse response(Dataset dataset, Chart chart) {
         return new ChartCreateResponse(dataset.getId().toString(), Long.toString(dataset.getRevision()),
                 chart.getId().toString(), Long.toString(chart.getRevision()),
                 chart.getCreatedAt().toInstant(ZoneOffset.UTC));
+    }
+
+    private static UUID parseRequestId(String value) {
+        try {
+            if (!value.equals(value.strip())) throw new IllegalArgumentException();
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException exception) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IDEMPOTENCY_KEY",
+                    "Idempotency-Key에는 UUID를 전달해 주세요.");
+        }
+    }
+
+    private ApiException idempotencyKeyReused() {
+        return new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
+                "같은 Idempotency-Key가 다른 생성 요청에 사용되었습니다.");
     }
 
     private static long parsePositiveLong(String value, HttpStatus status, String code) {

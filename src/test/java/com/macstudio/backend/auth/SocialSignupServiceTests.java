@@ -40,7 +40,7 @@ class SocialSignupServiceTests {
                 "social@example.com", hash, NOW, NOW.plusSeconds(600));
         when(oauth.findBySignupTokenHashForUpdate(hash)).thenReturn(Optional.of(pending));
         when(members.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        AuthPolicy policy = new AuthPolicy(600, 604800, 2592000, 8, "v1", "v1", 5, false);
+        AuthPolicy policy = new AuthPolicy(600, 604800, 2592000, 8, "v1", "v1", 5, false, 30);
         var service = new SocialSignupService(oauth, members, identities, consents, tokens, crypto,
                 policy, Clock.fixed(NOW, ZoneOffset.UTC), manager);
         SignupRequest request = new SignupRequest("SOCIAL", null, null, null, List.of(

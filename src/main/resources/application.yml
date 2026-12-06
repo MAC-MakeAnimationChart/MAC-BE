@@ -88,6 +88,8 @@ app:
       access-ttl-seconds: 600
       refresh-ttl-seconds: ${AUTH_REFRESH_TTL_SECONDS:604800}
       family-ttl-seconds: ${AUTH_FAMILY_TTL_SECONDS:2592000}
+      # 회전 직후 동시 요청(새로고침·다중 탭)이 옛 Refresh를 보내도 이 시간 안이면 로그아웃시키지 않는다.
+      refresh-reuse-grace-seconds: ${AUTH_REFRESH_REUSE_GRACE_SECONDS:30}
       password-min-length: ${AUTH_PASSWORD_MIN_LENGTH:8}
       terms-version: ${AUTH_TERMS_VERSION:v1}
       privacy-version: ${AUTH_PRIVACY_VERSION:v1}
