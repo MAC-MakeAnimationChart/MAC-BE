@@ -15,6 +15,11 @@ import org.springframework.data.domain.Pageable;
 public interface ChartRepository extends JpaRepository<Chart, Long> {
     Optional<Chart> findFirstByDataset_IdOrderByIdAsc(Long datasetId);
 
+    /** 부모 데이터셋 잠금 아래에서 같은 Idempotency-Key로 이미 만든 차트를 찾는다. */
+    @Query("select c from Chart c where c.dataset.id = :datasetId and c.creationRequestId = :requestId")
+    Optional<Chart> findByDatasetIdAndCreationRequestId(@Param("datasetId") Long datasetId,
+            @Param("requestId") byte[] requestId);
+
     @Query("select c from Chart c join fetch c.dataset d join fetch d.member m "
             + "where c.id = :chartId and m.id = :memberId")
     Optional<Chart> findOwnedById(@Param("chartId") Long chartId, @Param("memberId") Long memberId);

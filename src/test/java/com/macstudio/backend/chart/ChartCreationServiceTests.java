@@ -104,6 +104,56 @@ class ChartCreationServiceTests {
         verify(charts, never()).saveAndFlush(any());
     }
 
+    @Test
+    void storesIdempotencyKeyAndReplaysSameRetryWithoutNewChart() throws Exception {
+        String key = UUID.randomUUID().toString();
+        var first = service.create("7", "11", key, command("1"));
+        var captured = org.mockito.ArgumentCaptor.forClass(Chart.class);
+        verify(charts).saveAndFlush(captured.capture());
+        Chart created = captured.getValue();
+        when(charts.findByDatasetIdAndCreationRequestId(any(), any())).thenReturn(Optional.of(created));
+
+        // 앞선 요청이 데이터셋을 바꾼 뒤 늦게 도착한 재시도도 최초 결과를 받는다.
+        ReflectionTestUtils.setField(dataset, "revision", 2L);
+        var retried = service.create("7", "11", key, command("1"));
+
+        assertThat(retried.chartId()).isEqualTo(first.chartId());
+        verify(charts, org.mockito.Mockito.times(1)).saveAndFlush(any());
+    }
+
+    @Test
+    void rejectsSameIdempotencyKeyWithDifferentCommand() throws Exception {
+        String key = UUID.randomUUID().toString();
+        service.create("7", "11", key, command("1"));
+        var captured = org.mockito.ArgumentCaptor.forClass(Chart.class);
+        verify(charts).saveAndFlush(captured.capture());
+        when(charts.findByDatasetIdAndCreationRequestId(any(), any()))
+                .thenReturn(Optional.of(captured.getValue()));
+
+        var different = new ChartCreateCommand("1", "Other title", "BAR", 1,
+                json.readTree("{\"x\":\"month\",\"y\":\"sales\"}"));
+        assertThatThrownBy(() -> service.create("7", "11", key, different))
+                .isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.code()).isEqualTo("IDEMPOTENCY_KEY_REUSED"));
+    }
+
+    @Test
+    void rejectsMalformedIdempotencyKey() throws Exception {
+        assertThatThrownBy(() -> service.create("7", "11", "not-a-uuid", command("1")))
+                .isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.code()).isEqualTo("INVALID_IDEMPOTENCY_KEY"));
+        verify(charts, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void createsNewChartEachTimeWithoutIdempotencyKey() throws Exception {
+        service.create("7", "11", command("1"));
+        service.create("7", "11", command("1"));
+
+        verify(charts, org.mockito.Mockito.times(2)).saveAndFlush(any());
+        verify(charts, never()).findByDatasetIdAndCreationRequestId(any(), any());
+    }
+
     private ChartCreateCommand command(String revision) throws Exception {
         return new ChartCreateCommand(revision, "Monthly sales", "BAR", 1,
                 json.readTree("{\"x\":\"month\",\"y\":\"sales\"}"));

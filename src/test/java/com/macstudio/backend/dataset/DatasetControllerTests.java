@@ -53,13 +53,13 @@ class DatasetControllerTests {
                 mock(DatasetUpdateService.class), chartService, mock(DatasetChartQueryService.class));
         Jwt jwt = Jwt.withTokenValue("token").header("alg", "none").subject("7")
                 .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300)).build();
-        when(chartService.create(eq("7"), eq("11"), any())).thenReturn(
+        when(chartService.create(eq("7"), eq("11"), eq("3f0b8a52-6a4e-4d7e-9a51-0c1e2b3d4f5a"), any())).thenReturn(
                 new ChartCreateResponse("11", "3", "25", "1",
                         Instant.parse("2026-11-26T11:00:00Z")));
         ChartCreateCommand command = new ChartCreateCommand("3", "Monthly sales", "BAR", 1,
                 JsonMapper.builder().build().readTree("{\"x\":\"month\",\"y\":\"sales\"}"));
 
-        var result = controller.createChart(jwt, "11", command);
+        var result = controller.createChart(jwt, "11", "3f0b8a52-6a4e-4d7e-9a51-0c1e2b3d4f5a", command);
 
         assertThat(result.getStatusCode().value()).isEqualTo(201);
         assertThat(result.getHeaders().getLocation()).hasToString("/api/v1/charts/25");

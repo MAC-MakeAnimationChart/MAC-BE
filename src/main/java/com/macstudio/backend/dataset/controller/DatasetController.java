@@ -66,12 +66,15 @@ public class DatasetController {
     @PostMapping(value = "/{datasetId}/charts", consumes = MediaType.APPLICATION_JSON_VALUE)
     @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "기존 데이터셋에 차트 추가",
-            description = "현재 dataset revision을 확인하고 동일 데이터를 공유하는 revision 1 차트를 생성합니다.")
+            description = "현재 dataset revision을 확인하고 동일 데이터를 공유하는 revision 1 차트를 생성합니다. "
+                    + "선택 Idempotency-Key(UUID)를 보내면 같은 키의 재시도는 최초 생성 결과를 다시 반환합니다.")
     public ResponseEntity<ChartCreateResponse> createChart(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String datasetId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody ChartCreateCommand command) {
-        ChartCreateResponse response = chartCreationService.create(jwt.getSubject(), datasetId, command);
+        ChartCreateResponse response = chartCreationService.create(jwt.getSubject(), datasetId,
+                idempotencyKey, command);
         return ResponseEntity.created(URI.create("/api/v1/charts/" + response.chartId())).body(response);
     }
 

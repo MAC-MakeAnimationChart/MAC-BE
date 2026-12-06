@@ -30,6 +30,11 @@ public class Chart {
             foreignKey = @ForeignKey(name = "fk_chart_dataset"))
     private Dataset dataset;
 
+    /** 선택적 Idempotency-Key. 같은 데이터셋 안에서 중복 생성 재시도를 막는다. 키 없이 만든 차트는 NULL이다. */
+    @Getter(AccessLevel.NONE)
+    @Column(name = "creation_request_id", updatable = false, columnDefinition = "BINARY(16)")
+    private byte[] creationRequestId;
+
     @Column(nullable = false, length = 255)
     private String title;
 
@@ -85,6 +90,20 @@ public class Chart {
         chart.figureJson = requireText(figureJson, Integer.MAX_VALUE, "figureJson");
         chart.revision = 1L;
         return chart;
+    }
+
+    /** Idempotency-Key와 함께 생성해 같은 키의 재시도가 새 차트를 만들지 않게 한다. */
+    public static Chart create(Dataset dataset, java.util.UUID creationRequestId, String title, String chartType,
+            int figureSchemaVersion, String figureJson) {
+        Chart chart = create(dataset, title, chartType, figureSchemaVersion, figureJson);
+        chart.creationRequestId = creationRequestBytes(Objects.requireNonNull(creationRequestId, "creationRequestId"));
+        return chart;
+    }
+
+    /** UUID를 BINARY(16) 저장 형식으로 변환한다. */
+    public static byte[] creationRequestBytes(java.util.UUID value) {
+        return java.nio.ByteBuffer.allocate(16).putLong(value.getMostSignificantBits())
+                .putLong(value.getLeastSignificantBits()).array();
     }
 
     /** 실제 옵션이 달라질 때만 revision을 증가시키고 기존 썸네일 참조를 무효화한다. */

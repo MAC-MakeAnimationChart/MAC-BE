@@ -30,7 +30,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** 메일만 대체하고 HTTP → 서비스 → JWT/로컬 MySQL 전체 흐름을 검증한다. */
 @TestPropertySource(properties = {
         "app.auth.hmac-secret-base64=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
-        "app.auth.policy.secure-cookie=false"
+        "app.auth.policy.secure-cookie=false",
+        // 아래 재사용 탐지 테스트는 유예 없는 엄격 모드를 검증한다. 유예 동작은 RefreshReuseGraceTests가 다룬다.
+        "app.auth.policy.refresh-reuse-grace-seconds=0"
 })
 class AuthFlowMySqlTests extends LocalMySqlTestSupport {
     @Autowired WebApplicationContext context;
